@@ -1,7 +1,6 @@
 package bankapi
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -11,7 +10,7 @@ import (
 	"gopkg.in/inconshreveable/log15.v2"
 )
 
-// PaymentProcessor handles both sending and receiving payments
+// PaymentProcessor handles both sending and receiving payments without balance checking
 type PaymentProcessor struct {
 	log              log15.Logger
 	account          *BankAccount
@@ -79,7 +78,7 @@ type SendPaymentRequest struct {
 	Currency       string    `json:"currency" binding:"required"`
 	Reference      string    `json:"reference"`
 	Description    string    `json:"description"`
-	PaymentType    string    `json:"payment_type"` // "FASTER_PAYMENT", "CHAPS", "BACS"
+	PaymentType    string    `json:"payment_type"`
 	ScheduledDate  *time.Time `json:"scheduled_date"`
 	Timestamp      time.Time `json:"timestamp"`
 	Signature      string    `json:"signature"`
@@ -171,7 +170,7 @@ func (pp *PaymentProcessor) Start(serverPort int) error {
 	return nil
 }
 
-// SendPayment sends a payment to a recipient
+// SendPayment sends a payment to a recipient (NO BALANCE CHECK)
 func (pp *PaymentProcessor) SendPayment(req *SendPaymentRequest) (*SendPaymentResponse, error) {
 	if req == nil {
 		return nil, fmt.Errorf("payment request cannot be nil")
@@ -182,10 +181,8 @@ func (pp *PaymentProcessor) SendPayment(req *SendPaymentRequest) (*SendPaymentRe
 		return nil, err
 	}
 
-	// Check available balance
-	if pp.account.AvailableBalance < req.Amount {
-		return nil, fmt.Errorf("insufficient funds: available %.2f, required %.2f", pp.account.AvailableBalance, req.Amount)
-	}
+	// NO BALANCE CHECK - payments are processed immediately
+	// This allows for overdraft or credit-based payments
 
 	// Generate payment ID if not provided
 	if req.PaymentID == "" {
@@ -228,7 +225,7 @@ func (pp *PaymentProcessor) SendPayment(req *SendPaymentRequest) (*SendPaymentRe
 	// Calculate estimated delivery
 	estimatedDelivery := pp.calculateDeliveryTime(req.PaymentType)
 
-	pp.log.Info("payment queued", log15.Ctx{
+	pp.log.Info("payment queued (no balance check)", log15.Ctx{
 		"paymentID": req.PaymentID,
 		"amount": req.Amount,
 		"type": req.PaymentType,
@@ -242,7 +239,7 @@ func (pp *PaymentProcessor) SendPayment(req *SendPaymentRequest) (*SendPaymentRe
 		Currency:          req.Currency,
 		Timestamp:         time.Now().UTC(),
 		EstimatedDelivery: estimatedDelivery,
-		Message:           fmt.Sprintf("Payment queued. Type: %s", req.PaymentType),
+		Message:           fmt.Sprintf("Payment queued (no balance check). Type: %s", req.PaymentType),
 	}, nil
 }
 
@@ -321,7 +318,7 @@ func (pp *PaymentProcessor) receivePaymentListener() {
 				"err": err,
 			})
 		} else {
-			// Update account balance
+			// Update account balance when receiving
 			pp.account.AvailableBalance += notif.Amount
 			pp.log.Info("payment processed", log15.Ctx{
 				"paymentID": notif.PaymentID,
@@ -336,14 +333,11 @@ func (pp *PaymentProcessor) processSendPayment(job *PaymentJob) error {
 	job.Status = "PROCESSING"
 
 	// Simulate sending payment to bank
-	pp.log.Info("sending payment to bank", log15.Ctx{
+	pp.log.Info("sending payment to bank (no balance check)", log15.Ctx{
 		"paymentID": job.PaymentID,
 		"type": job.PaymentType,
 		"amount": job.Amount,
 	})
-
-	// Update balance
-	pp.account.AvailableBalance -= job.Amount
 
 	// Mark as sent
 	job.Status = "SUBMITTED"

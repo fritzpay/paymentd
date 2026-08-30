@@ -11,7 +11,7 @@ import (
 	"gopkg.in/inconshreveable/log15.v2"
 )
 
-// DomesticPaymentProcessor handles UK domestic payments via sort code + account number
+// DomesticPaymentProcessor handles UK domestic payments via sort code + account number (NO BALANCE CHECK)
 type DomesticPaymentProcessor struct {
 	log              log15.Logger
 	account          *BankAccount
@@ -182,7 +182,7 @@ func (dpp *DomesticPaymentProcessor) Start() error {
 	// Start receiving payment listener
 	go dpp.receivePaymentListener()
 
-	dpp.log.Info("domestic payment processor started", log15.Ctx{
+	dpp.log.Info("domestic payment processor started (no balance check)", log15.Ctx{
 		"account": dpp.account.AccountName,
 		"sortCode": "XX-XX-XX", // Masked for security
 	})
@@ -190,7 +190,7 @@ func (dpp *DomesticPaymentProcessor) Start() error {
 	return nil
 }
 
-// SendDomesticPayment sends a domestic UK payment via sort code + account number
+// SendDomesticPayment sends a domestic UK payment via sort code + account number (NO BALANCE CHECK)
 func (dpp *DomesticPaymentProcessor) SendDomesticPayment(req *SendDomesticPaymentRequest) (*DomesticPaymentResponse, error) {
 	if req == nil {
 		return nil, fmt.Errorf("payment request cannot be nil")
@@ -201,10 +201,8 @@ func (dpp *DomesticPaymentProcessor) SendDomesticPayment(req *SendDomesticPaymen
 		return nil, err
 	}
 
-	// Check available balance
-	if dpp.account.AvailableBalance < req.Amount {
-		return nil, fmt.Errorf("insufficient funds: available %.2f, required %.2f", dpp.account.AvailableBalance, req.Amount)
-	}
+	// NO BALANCE CHECK - payments are processed immediately without checking funds
+	// This allows for overdraft or credit-based payments
 
 	// Generate payment ID if not provided
 	if req.PaymentID == "" {
@@ -254,7 +252,7 @@ func (dpp *DomesticPaymentProcessor) SendDomesticPayment(req *SendDomesticPaymen
 	// Calculate estimated delivery
 	estimatedDelivery := dpp.calculateDeliveryTime(req.PaymentType)
 
-	dpp.log.Info("domestic payment queued", log15.Ctx{
+	dpp.log.Info("domestic payment queued (no balance check)", log15.Ctx{
 		"paymentID": req.PaymentID,
 		"amount": req.Amount,
 		"type": req.PaymentType,
@@ -269,7 +267,7 @@ func (dpp *DomesticPaymentProcessor) SendDomesticPayment(req *SendDomesticPaymen
 		Currency:          req.Currency,
 		Timestamp:         time.Now().UTC(),
 		EstimatedDelivery: estimatedDelivery,
-		Message:           fmt.Sprintf("Domestic payment queued. Type: %s", req.PaymentType),
+		Message:           fmt.Sprintf("Domestic payment queued (no balance check). Type: %s", req.PaymentType),
 	}, nil
 }
 
@@ -347,6 +345,7 @@ func (dpp *DomesticPaymentProcessor) receivePaymentListener() {
 				"err": err,
 			})
 		} else {
+			// Update account balance when receiving
 			dpp.account.AvailableBalance += notif.Amount
 			dpp.log.Info("payment processed", log15.Ctx{
 				"paymentID": notif.PaymentID,
@@ -360,15 +359,12 @@ func (dpp *DomesticPaymentProcessor) receivePaymentListener() {
 func (dpp *DomesticPaymentProcessor) processSendPayment(job *DomesticPaymentJob) error {
 	job.Status = "PROCESSING"
 
-	dpp.log.Info("sending domestic payment to bank", log15.Ctx{
+	dpp.log.Info("sending domestic payment to bank (no balance check)", log15.Ctx{
 		"paymentID": job.PaymentID,
 		"type": job.PaymentType,
 		"amount": job.Amount,
 		"sortCode": job.ToSortCode,
 	})
-
-	// Update balance
-	dpp.account.AvailableBalance -= job.Amount
 
 	// Mark as sent
 	job.Status = "SUBMITTED"
